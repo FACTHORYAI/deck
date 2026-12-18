@@ -15,6 +15,20 @@ name = "DeckCraft"
 team = "ArtCraft team"
 repository = "https://github.com/storytold/deckcraft"
 
+# Upstream's git dependencies whose source is carried in this repository (facthory/vendor_libs.py: an archive each,
+# unmodified, at the revision Cargo.lock pins). rebrand.py unpacks it, builds against it through `[patch]`
+# path entries and brands it like the rest, so no mark of the library reaches what ships. Its licences,
+# NOTICE and ATTRIBUTION files are never touched (skip above).
+[[vendor]]
+url = "https://github.com/storytold/craft-libs"
+dir = "third_party/craft-libs"
+licence = "MIT OR Apache-2.0"
+
+[[vendor]]
+url = "https://github.com/storytold/vectorcraft.git"
+dir = "third_party/vectorcraft"
+licence = "MIT OR Apache-2.0"
+
 [icon]
 # The glyph is deck.svg, unchanged; facthory/icons/fit.py places it: deck-macos.svg (Apple's grid), deck-flat.svg
 # (Windows, Linux, the scalable icon) and deck-layer.svg (the layer of the macOS 26 appearance-aware icon).
@@ -96,10 +110,13 @@ licence = "MIT"
 # Names fixed inside binary fixtures, which the text naming them must keep matching: the test
 # fonts' family names (crates/render/tests/fixtures/colr-squares.ttf,
 # crates/fonts/tests/fixtures/legacy-*.ttf). Tests only.
-keep = ["DeckCraft Colr Squares", "DeckCraft Legacy"]
+# Names kept as written: the test fonts' family names, upstream's credit (which the ArtCraft token would
+# turn into ours), and the address of the carried repository the manifests name (facthory/vendor_libs.py;
+# its crates' names follow the tokens, its address does not).
+keep = ["DeckCraft Colr Squares", "DeckCraft Legacy", "ArtCraft Team", "ArtCraft team", "storytold/vectorcraft.git"]
 # Tokens never touch these: upstream's licences and notices stay as written (Apache-2.0 §4). NOTICE
 # only gains an addendum at its end, for the app icon's licence (rule below; §4(d) allows it).
-skip = ["LICENSE-APACHE", "LICENSE-MIT", "NOTICE", ".github"]
+skip = ["LICENSE-APACHE", "LICENSE-MIT", "NOTICE", ".github", "third_party/*/LICENSE*", "third_party/*/NOTICE", "third_party/*/ATTRIBUTION.md", "third_party/*/src/licenses/*"]
 # Credit files. No token here applies to them (none is credits = true): contributors.json names
 # upstream's repository on purpose, and ATTRIBUTION.md's icon rows are rewritten by the rules
 # below, so every other credit stays exactly as upstream wrote it.
@@ -111,8 +128,31 @@ delete = ["docs/brand"]
 # Rules before the tokens, on upstream's text. Each fails the build when upstream moves it.
 
 [[rule]]
-why = "ProgIDs, the AppDir and other dotted names cannot take the space in the display name"
-files = ["packaging/*", "apps/*"]
+why = "The golden package is written by the branded build under the brand's extension (the [[copy]] below), so its attribution row names that file"
+files = "ATTRIBUTION.md"
+find = "`crates/format/tests/golden/deck.deckcraft`"
+replace = "`crates/format/tests/golden/deck.facthorydeck`"
+count = 1
+
+[[rule]]
+why = "The carried sources (third_party/) keep their own attribution files; `cargo xtask assets` asks ATTRIBUTION.md for rows of this repository's files, not for theirs"
+files = "xtask/src/assets.rs"
+find = "pub fn is_asset(path: &str) -> bool {\n"
+replace = "pub fn is_asset(path: &str) -> bool {\n    if path.starts_with(\"third_party/\") {\n        return false;\n    }\n"
+count = 1
+
+# `optional = true`: no match is fine (a rule that is about what upstream may or may not say).
+[[rule]]
+why = "Comments in the root manifest that name upstream's repositories do not ship, and name them"
+files = "Cargo.toml"
+regex = true
+find = '(?m)^[ \t]*#[^\n]*storytold[^\n]*\n'
+replace = ""
+optional = true
+
+[[rule]]
+why = "ProgIDs, the AppDir and other dotted names cannot take the space in the display name (also in the code and the carried sources: a raw string of XML cannot be told from code by the tokens)"
+files = ["packaging/*", "apps/*", "crates/*", "third_party/*"]
 find = 'DeckCraft\.(?=[A-Z])'
 replace = 'FacthoryDeck.'
 regex = true
@@ -333,9 +373,6 @@ verify_dmg_app "$DMG" "DeckCraft.app" "$WORK/dmg-check" "$NOTARIZE"
 '''
 count = 1
 
-# The file format crate (craft-deckcraft-format, a Cargo git dependency from craft-libs, used
-# unmodified) owns the package identity, MIME type included. The tokens above renamed its package
-# and module names with everything else, so they are put back: a build input, not a product surface.
 [[rule]]
 why = "The flatpak script's pattern for upstream's nightly id (escaped dots, so no token matches it); only the nightly flavour uses it"
 files = "packaging/linux/flatpak-bundle.sh"
@@ -350,24 +387,11 @@ find = "even without the ArtCraft Launcher. The GUI takes"
 replace = "even without a launcher. The GUI takes"
 count = 1
 
-[[rule]]
-phase = "after"
-why = "craft-libs' file format crate keeps its package name (manifests and lockfile)"
-files = ["Cargo.toml", "Cargo.lock", "crates/*/Cargo.toml"]
-find = "craft-facthorydeck-format"
-replace = "craft-deckcraft-format"
-
-[[rule]]
-phase = "after"
-why = "... and its name in the code that uses it"
-files = "crates/*/src/*"
-find = "craft_facthorydeck_format"
-replace = "craft_deckcraft_format"
-
-# The golden files of the native package (crates/format/tests/golden), written by the branded build:
-# the package layer is craft-libs' (unmodified), and the files upstream wrote name its own theme.
-# Blessed with FACTHORY_DECK_BLESS_GOLDEN=1 cargo test -p facthorydeck-format golden (twice: the
-# package first, then the JSON loaded from it).
+# The golden files of the native package (crates/format/tests/golden): the package fixture is a binary
+# zip, which the tokens cannot edit, so it holds upstream's identity inside; ours are written by the
+# branded build (the format layer is craft-libs', carried and branded) and blessed with
+# FACTHORY_DECK_BLESS_GOLDEN=1 cargo test -p facthorydeck-format golden (twice: the package first,
+# then the JSON loaded from it).
 [[copy]]
 from = "golden/format"
 to = "crates/format/tests/golden"
@@ -561,6 +585,7 @@ to = "FACTHORY_DECK"
 [[token]]
 from = "DeckCraft"
 to = "Facthory Deck"
+code = "FacthoryDeck"
 
 [[token]]
 from = "Deckcraft"
@@ -779,6 +804,198 @@ to = "README.md"
 # ---------------------------------------------------------------------------------------------
 # `rebrand.py check`: no upstream mark in what ships, except the credits above.
 
+# ---------------------------------------------------------------------------------------------
+# Carried upstream sources (third_party/, facthory/vendor_libs.py) are branded by these same tokens,
+# so they hold the names of upstream's other apps and of its launcher too: the Craft suite's apps
+# become Facthory's (Page, Grid, Deck) and the others ones named alike, one word each, so no list of
+# apps, theme key or profile name ends up with two entries of one name.
+
+[[token]]
+from = "WORDCRAFT"
+to = "FACTHORY_PAGE"
+
+[[token]]
+from = "WordCraft"
+to = "Facthory Page"
+code = "FacthoryPage"
+
+[[token]]
+from = "Wordcraft"
+to = "FacthoryPage"
+
+[[token]]
+from = "wordcraft"
+to = "facthorypage"
+
+[[token]]
+from = "GRIDCRAFT"
+to = "FACTHORY_GRID"
+
+[[token]]
+from = "GridCraft"
+to = "Facthory Grid"
+code = "FacthoryGrid"
+
+[[token]]
+from = "Gridcraft"
+to = "FacthoryGrid"
+
+[[token]]
+from = "gridcraft"
+to = "facthorygrid"
+
+[[token]]
+from = "PHOTOCRAFT"
+to = "FACTHORY_PHOTO"
+
+[[token]]
+from = "PhotoCraft"
+to = "Facthory Photo"
+code = "FacthoryPhoto"
+
+[[token]]
+from = "Photocraft"
+to = "FacthoryPhoto"
+
+[[token]]
+from = "photocraft"
+to = "facthoryphoto"
+
+[[token]]
+from = "FILMCRAFT"
+to = "FACTHORY_FILM"
+
+[[token]]
+from = "FilmCraft"
+to = "Facthory Film"
+code = "FacthoryFilm"
+
+[[token]]
+from = "Filmcraft"
+to = "FacthoryFilm"
+
+[[token]]
+from = "filmcraft"
+to = "facthoryfilm"
+
+[[token]]
+from = "EFFECTCRAFT"
+to = "FACTHORY_EFFECT"
+
+[[token]]
+from = "EffectCraft"
+to = "Facthory Effect"
+code = "FacthoryEffect"
+
+[[token]]
+from = "Effectcraft"
+to = "FacthoryEffect"
+
+[[token]]
+from = "effectcraft"
+to = "facthoryeffect"
+
+[[token]]
+from = "LIGHTCRAFT"
+to = "FACTHORY_LIGHT"
+
+[[token]]
+from = "LightCraft"
+to = "Facthory Light"
+code = "FacthoryLight"
+
+[[token]]
+from = "Lightcraft"
+to = "FacthoryLight"
+
+[[token]]
+from = "lightcraft"
+to = "facthorylight"
+
+[[token]]
+from = "DESIGNCRAFT"
+to = "FACTHORY_DESIGN"
+
+[[token]]
+from = "DesignCraft"
+to = "Facthory Design"
+code = "FacthoryDesign"
+
+[[token]]
+from = "Designcraft"
+to = "FacthoryDesign"
+
+[[token]]
+from = "designcraft"
+to = "facthorydesign"
+
+[[token]]
+from = "VECTORCRAFT"
+to = "FACTHORY_VECTOR"
+
+[[token]]
+from = "VectorCraft"
+to = "Facthory Vector"
+code = "FacthoryVector"
+
+[[token]]
+from = "Vectorcraft"
+to = "FacthoryVector"
+
+[[token]]
+from = "vectorcraft"
+to = "facthoryvector"
+
+[[token]]
+from = "PDFCRAFT"
+to = "FACTHORY_PDF"
+
+[[token]]
+from = "PdfCraft"
+to = "Facthory PDF"
+code = "FacthoryPDF"
+
+[[token]]
+from = "PDFCraft"
+to = "Facthory PDF"
+code = "FacthoryPDF"
+
+[[token]]
+from = "Pdfcraft"
+to = "FacthoryPdf"
+
+[[token]]
+from = "pdfcraft"
+to = "facthorypdf"
+
+# The MIME type of the native package (application/vnd.storyteller.deckcraft+zip: the carried format
+# crate writes it, the desktop entry and the shared MIME info of the packages declare it).
+[[token]]
+from = "vnd.storyteller."
+to = "vnd.facthory."
+
+# The launcher and the team's other names: Facthory has no launcher, so what names it names Facthory.
+[[token]]
+from = "ArtCraft Launcher"
+to = "Facthory"
+
+[[token]]
+from = "getartcraft"
+to = "facthory"
+
+[[token]]
+from = "ARTCRAFT"
+to = "FACTHORY"
+
+[[token]]
+from = "ArtCraft"
+to = "Facthory"
+
+[[token]]
+from = "artcraft"
+to = "facthory"
+
+
 [check]
 paths = ["packaging", "assets", "apps/*/build.rs", "apps/*/index.html", "Cargo.toml"]
 # Developer notes and scripts under packaging/ do not ship.
@@ -805,9 +1022,7 @@ allow = [
   'ported from FilmCraft, same owner and licence',
   # Build inputs used unmodified (Cargo git dependencies), not a product surface.
   'https://github.com/storytold/craft-libs',
-  # The file format crate of craft-libs, used unmodified (its package and module names).
-  'craft-deckcraft-format',
-  'craft_deckcraft_format',
+  'https://github.com/storytold/vectorcraft.git',
   # Upstream's forks of egui and winit (Cargo git dependencies), and the translations the
   # Flatpak recipe checks out: build inputs used unmodified.
   'https://github.com/storytold/egui.git',

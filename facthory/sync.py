@@ -5,11 +5,12 @@ Upstream ([upstream].repository in facthory/brand.toml) tags each release vX.Y.Z
 release is the oldest such tag HEAD does not contain, so releases land one at a time, in order.
 The patch set adds files and touches upstream's tree in two known ways, which resolve here:
 
-  [sync].removed   upstream files we removed: a merge that changed them keeps them removed. An
-                   entry ending in `/` is a directory: everything under it, which is how a
-                   directory upstream deleted resolves when our commits had edited a file in it;
+  [sync].removed   upstream files we removed: a merge that changed them keeps them removed;
   ATTRIBUTION.md   our block under the title: take upstream's file and write the block again
                    (facthory/icons/render.py --attribution).
+  third_party/     the carried sources of upstream's git dependencies (brand.toml [[vendor]]) are
+                   brought to the revisions the merged Cargo.lock pins (facthory/vendor_libs.py),
+                   as a commit of their own after the merge.
 
 Any other conflict aborts the merge and is reported, for a person or a Claude session.
 
@@ -29,6 +30,7 @@ import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 RELEASE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 ATTRIBUTION = "ATTRIBUTION.md"
 
@@ -65,17 +67,13 @@ def next_release() -> str | None:
     return None
 
 
-def is_removed(path: str, removed: list[str]) -> bool:
-    return any(path == r or (r.endswith("/") and path.startswith(r)) for r in removed)
-
-
 def merge(tag: str, name: str, removed: list[str]) -> list[str]:
     """Merge `tag`; the paths left in conflict, or none when it merged."""
     r = git("merge", "--no-ff", "--no-edit", "-m", f"Merge upstream {name} {tag}", f"refs/upstream-tags/{tag}", check=False)
     if r.returncode == 0:
         return []
     unmerged = sorted(set(git("diff", "--name-only", "--diff-filter=U").stdout.split()))
-    rest = [p for p in unmerged if not is_removed(p, removed) and p != ATTRIBUTION]
+    rest = [p for p in unmerged if p not in removed and p != ATTRIBUTION]
     if rest or not unmerged:
         git("merge", "--abort", check=False)
         return rest or ["(merge failed: " + r.stderr.strip().splitlines()[-1] + ")"]
@@ -88,6 +86,24 @@ def merge(tag: str, name: str, removed: list[str]) -> list[str]:
             git("rm", "--quiet", "--", p)
     git("commit", "--quiet", "--no-edit")
     return []
+
+
+def refresh_vendor(tag: str) -> list[str]:
+    """After the merge: the carried copies at the revisions the merged Cargo.lock pins. The directories
+    that changed, committed on their own so the merge commit stays upstream's; none when they were current."""
+    import vendor_libs
+
+    confs = vendor_libs.brand().get("vendor", [])
+    for conf in confs:
+        vendor_libs.vendor_one(conf, None, False)
+    dirs = [c["dir"] for c in confs]
+    if not dirs:
+        return []
+    git("add", "-A", "--", *dirs)
+    if git("diff", "--cached", "--quiet", check=False).returncode == 0:
+        return []
+    git("commit", "--quiet", "-m", f"Carried sources at the revisions upstream {tag} pins")
+    return dirs
 
 
 def main() -> int:
@@ -110,7 +126,13 @@ def main() -> int:
     if conflicts:
         print(f"merging {tag} conflicts in: {', '.join(conflicts)}", file=sys.stderr)
         return 2
-    print(f"merged {tag}")
+    try:
+        moved = refresh_vendor(tag)
+    except Exception as e:  # a revision that cannot be fetched, a crate that moved: a person looks
+        output(conflicts=f"vendor: {e}")
+        print(f"merged {tag}, but the carried sources could not be refreshed: {e}", file=sys.stderr)
+        return 2
+    print(f"merged {tag}" + (f"; carried sources refreshed: {', '.join(moved)}" if moved else ""))
     return 0
 
 

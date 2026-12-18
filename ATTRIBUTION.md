@@ -67,6 +67,11 @@ SOFTWARE.
 ```
 
 Facthory's marks (`facthory/icons/brand/`, and the two renders of them in `app-icon/` that the About box draws) are the brand of Bandpey GmbH, copied unmodified from the Facthory Design System. They are not open source and not covered by this project's MIT OR Apache-2.0 licence: they may be used unmodified only, to name Facthory's own builds, and a logo is never recoloured, stretched, cropped or redrawn. They are not in the app icons.
+
+| Carried upstream source | Author | Source | Licence |
+|---|---|---|---|
+| `third_party/craft-libs/` | the repository's contributors (licences, NOTICE and ATTRIBUTION.md inside, unmodified) | `https://github.com/storytold/craft-libs` at `8fa4db64a9bb943520259ea95331a303ba788f21`, the crates the build uses and those they name as dependencies | MIT OR Apache-2.0 |
+| `third_party/vectorcraft/` | the repository's contributors (licences, NOTICE and ATTRIBUTION.md inside, unmodified) | `https://github.com/storytold/vectorcraft.git` at `6b3a6b8788ebcb420d69449199cbdf323888d27e`, the crates the build uses and those they name as dependencies | MIT OR Apache-2.0 |
 <!-- facthory:end -->
 
 Every asset DeckCraft includes, bundles, embeds at build time or shows in its documentation, with
