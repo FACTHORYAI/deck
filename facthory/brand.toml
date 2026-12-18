@@ -25,6 +25,7 @@ svg = "deck-flat.svg"
 base = "facthorydeck"
 macos_svg = "deck-macos.svg"
 layer_svg = "deck-layer.svg"
+layer_light_svg = "deck-layer-light.svg"
 author = "with icons contributors; recoloured by Bandpey GmbH"
 source = "`presentation` in with icons' Chrome style (https://github.com/withevergrow/withicons at 996cc78), recoloured to the Deck colours"
 licence = "MIT"
@@ -332,6 +333,37 @@ verify_dmg_app "$DMG" "DeckCraft.app" "$WORK/dmg-check" "$NOTARIZE"
 '''
 count = 1
 
+# The file format crate (craft-deckcraft-format, a Cargo git dependency from craft-libs, used
+# unmodified) owns the package identity, MIME type included. The tokens above renamed its package
+# and module names with everything else, so they are put back: a build input, not a product surface.
+[[rule]]
+why = "The flatpak script's pattern for upstream's nightly id (escaped dots, so no token matches it); only the nightly flavour uses it"
+files = "packaging/linux/flatpak-bundle.sh"
+find = 'ai\.storyteller\.deckcraft'
+replace = 'com\.facthory\.deck'
+count = 1
+
+[[rule]]
+why = "A comment in the nightly branch of the AppImage script names upstream's launcher"
+files = "packaging/linux/package.sh"
+find = "even without the ArtCraft Launcher. The GUI takes"
+replace = "even without a launcher. The GUI takes"
+count = 1
+
+[[rule]]
+phase = "after"
+why = "craft-libs' file format crate keeps its package name (manifests and lockfile)"
+files = ["Cargo.toml", "Cargo.lock", "crates/*/Cargo.toml"]
+find = "craft-facthorydeck-format"
+replace = "craft-deckcraft-format"
+
+[[rule]]
+phase = "after"
+why = "... and its name in the code that uses it"
+files = "crates/*/src/*"
+find = "craft_facthorydeck_format"
+replace = "craft_deckcraft_format"
+
 [[copy]]
 from = "dmg/image.sh"
 to = "packaging/macos/facthory-image.sh"
@@ -411,7 +443,17 @@ count = 1
 [[rule]]
 why = "No self-update helper of upstream's flow at start"
 files = "apps/deckcraft/src/main.rs"
-find = "    if let Some(done) = craft_update::self_update::finish(&deckcraft_ui_egui::UPDATE_APP, &std::env::args_os().skip(1).collect::<Vec<_>>()) {\n        if let Err(e) = done {\n            eprintln!(\"DeckCraft update helper failed: {e}\");\n            std::process::exit(1);\n        }\n        return Ok(());\n    }\n"
+find = '''    // Nightly is managed by ArtCraft Launcher: no stable self-update helper runs in it.
+    if !nightly
+        && let Some(done) = craft_update::self_update::finish(&deckcraft_ui_egui::UPDATE_APP, &std::env::args_os().skip(1).collect::<Vec<_>>())
+    {
+        if let Err(e) = done {
+            eprintln!("DeckCraft update helper failed: {e}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+'''
 replace = ""
 count = 1
 
@@ -534,14 +576,6 @@ files = ["packaging/windows/*.wxs", "packaging/windows/install-policy.json"]
 # ---------------------------------------------------------------------------------------------
 # Rules after the tokens and renames: the credits, which name upstream on purpose, and ids the
 # tokens cannot get right.
-
-[[rule]]
-phase = "after"
-why = "The native format's MIME type: ours, not upstream's domain"
-files = "crates/format/src/lib.rs"
-find = 'pub const MIMETYPE: &str = "application/vnd.storyteller.facthorydeck+zip";'
-replace = 'pub const MIMETYPE: &str = "application/vnd.facthory.deck+zip";'
-count = 1
 
 [[rule]]
 phase = "after"
@@ -740,7 +774,9 @@ to = "README.md"
 [check]
 paths = ["packaging", "assets", "apps/*/build.rs", "apps/*/index.html", "Cargo.toml"]
 # Developer notes and scripts under packaging/ do not ship.
-exclude = ["*/tests/*", "*.png", "*.ico", "*.icns", "*.tiff", "*.md", "*.py"]
+exclude = ["*/tests/*", "*.png", "*.ico", "*.icns", "*.tiff", "*.md", "*.py", "packaging/*nightly*"]
+# ... and upstream's Nightly channel scripts (packaging/*nightly*: they name the ArtCraft Launcher
+# and the sibling apps; Facthory has no Nightly, and nothing of it ships).
 # These also keep upstream's updater out: its feeds are its repositories (storytold/<app>) and
 # its ids ai.storyteller.<app>, and it names the ArtCraft Launcher, so a build that links it
 # again fails here (it did: craft-update, upstream releases of 2026-10).
@@ -761,6 +797,9 @@ allow = [
   'ported from FilmCraft, same owner and licence',
   # Build inputs used unmodified (Cargo git dependencies), not a product surface.
   'https://github.com/storytold/craft-libs',
+  # The file format crate of craft-libs, used unmodified (its package and module names).
+  'craft-deckcraft-format',
+  'craft_deckcraft_format',
   # Upstream's forks of egui and winit (Cargo git dependencies), and the translations the
   # Flatpak recipe checks out: build inputs used unmodified.
   'https://github.com/storytold/egui.git',
