@@ -53,6 +53,12 @@ note = """Facthory's marks (`facthory/icons/brand/`, and the two renders of them
 
 # Facthory's other asset files, credited in ATTRIBUTION.md's Facthory block (render.py).
 [[asset]]
+path = "golden/format/deck.facthorydeck"
+author = "Bandpey GmbH"
+source = "a synthetic deck (placeholder bytes, no images or text from elsewhere) written by the branded build's `crates/format/src/golden_tests.rs` with `FACTHORY_DECK_BLESS_GOLDEN=1`; the golden file of the native package, copied into `crates/format/tests/golden`"
+licence = "CC0-1.0"
+
+[[asset]]
 path = "dmg/background.svg"
 author = "@XusBadia (DeckCraft contributors); recoloured and retitled by Bandpey GmbH"
 source = "derived from DeckCraft's `packaging/macos/dmg/background.svg`; title outlined from Inter SemiBold (OFL-1.1)"
@@ -126,6 +132,13 @@ delete = ["docs/brand"]
 
 # ---------------------------------------------------------------------------------------------
 # Rules before the tokens, on upstream's text. Each fails the build when upstream moves it.
+
+[[rule]]
+why = "The writer crates are the carried copy of the pinned revision, so cargo resolves them as path packages (source null) under third_party/craft-libs/src; `cargo xtask pdf-deps` accepts that as the pinned source. A path package anywhere else is still refused (the revision itself is held to Cargo.lock by rebrand.py and vendor_libs.py)"
+files = "xtask/src/pdf_deps.rs"
+find = "package.get(\"source\").and_then(Value::as_str) != Some(expected_source) {"
+replace = "package.get(\"source\").and_then(Value::as_str) != Some(expected_source) && !(package.get(\"source\").is_none_or(Value::is_null) && package.get(\"manifest_path\").and_then(Value::as_str).is_some_and(|m| m.replace('\\\\', \"/\").contains(\"/third_party/craft-libs/src/\"))) {"
+count = 1
 
 [[rule]]
 why = "The golden package is written by the branded build under the brand's extension (the [[copy]] below), so its attribution row names that file"
