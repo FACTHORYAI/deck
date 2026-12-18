@@ -715,7 +715,7 @@ phase = "after"
 why = "The updater starts with the window, in runs that keep preferences"
 files = "apps/facthorydeck/src/main.rs"
 find = "            load_prefs(&mut app);\n"
-replace = "            load_prefs(&mut app);\n            facthory_update::start(\"Facthory Deck\", config_dir().filter(|_| std::env::var_os(\"FACTHORY_DECK_NO_PREFS\").is_none()));\n"
+replace = "            load_prefs(&mut app);\n            facthory_update::start(\"Facthory Deck\", app_dirs::config_dir().filter(|_| std::env::var_os(\"FACTHORY_DECK_NO_PREFS\").is_none()));\n"
 count = 1
 
 [[rule]]
