@@ -364,6 +364,14 @@ files = "crates/*/src/*"
 find = "craft_facthorydeck_format"
 replace = "craft_deckcraft_format"
 
+# The golden files of the native package (crates/format/tests/golden), written by the branded build:
+# the package layer is craft-libs' (unmodified), and the files upstream wrote name its own theme.
+# Blessed with FACTHORY_DECK_BLESS_GOLDEN=1 cargo test -p facthorydeck-format golden (twice: the
+# package first, then the JSON loaded from it).
+[[copy]]
+from = "golden/format"
+to = "crates/format/tests/golden"
+
 [[copy]]
 from = "dmg/image.sh"
 to = "packaging/macos/facthory-image.sh"
