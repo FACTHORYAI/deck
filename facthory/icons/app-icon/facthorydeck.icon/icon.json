@@ -42,7 +42,15 @@
     {
       "layers": [
         {
-          "image-name": "facthorydeck-layer.png",
+          "image-name-specializations": [
+            {
+              "value": "facthorydeck-layer-light.png"
+            },
+            {
+              "appearance": "dark",
+              "value": "facthorydeck-layer-dark.png"
+            }
+          ],
           "name": "glyph"
         }
       ],

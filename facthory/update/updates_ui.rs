@@ -18,8 +18,11 @@ pub(crate) struct Runtime {
 /// Upstream's check at start; `facthory_update` decides when to check.
 pub(crate) fn enable(_app: &mut SlideApp) {}
 
-pub(crate) fn request_check(app: &mut SlideApp) {
+/// Help ▸ Check for Updates…: the releases page opens on the next frame. Upstream's answers with a
+/// `Result` (a refusal in a Nightly); this one never refuses.
+pub(crate) fn request_check(app: &mut SlideApp) -> Result<(), String> {
     app.updates_rt.open_releases = true;
+    Ok(())
 }
 
 pub(crate) fn tick(_app: &mut SlideApp, _ctx: &egui::Context) {}
