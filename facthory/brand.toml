@@ -816,10 +816,21 @@ find = """
 replace = """
         self.before_close_path(ctx);
         embed::logic(ctx, || {
+            if self.a_field_holds_the_close(ctx) {
+                return CloseDecision::Hold;
+            }
             if self.quit_confirmed || !self.session.documents().iter().any(|d| d.is_dirty()) {
                 return self.close_window(ctx);
             }
 """
+count = 1
+
+[[rule]]
+phase = "after"
+why = "... after a field that still has the focus has written its text"
+files = "crates/ui-egui/src/app.rs"
+find = "        self.ui_inner(ui);\n"
+replace = "        self.write_the_field(&ctx);\n        self.ui_inner(ui);\n"
 count = 1
 
 [[rule]]

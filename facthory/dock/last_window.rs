@@ -20,6 +20,18 @@ use crate::SlideApp;
 /// macOS takes.
 const LEAVES_FULL_SCREEN: f64 = 3.0;
 
+/// The side fields (alt text, notes, names, properties) write their text into the presentation as
+/// they lose the focus, which a close does not take from them.
+#[derive(Default, PartialEq)]
+enum Field {
+    #[default]
+    None,
+    /// The close waits for the next frame, which takes the focus from the field.
+    Waits,
+    /// It has, and the close comes again.
+    Written,
+}
+
 /// The state of the window's close.
 #[derive(Default)]
 pub(crate) struct LastWindow {
@@ -33,6 +45,8 @@ pub(crate) struct LastWindow {
     none: bool,
     /// The window is in full screen, or on its way out of it.
     fills_screen: bool,
+    /// Text still being typed in a field, when a close finds one.
+    field: Field,
     /// The window has closed and is hidden once it has left full screen, since then.
     hides_since: Option<f64>,
 }
@@ -78,7 +92,7 @@ impl SlideApp {
     /// Quit: ends the app once each unsaved presentation is answered for; Cancel stops it.
     pub fn request_quit(&mut self, ctx: &egui::Context) {
         self.last_window.quitting = true;
-        if self.session.documents().iter().any(|d| d.is_dirty()) {
+        if self.session.documents().iter().any(|d| d.is_dirty()) || typing_in_a_field(ctx) {
             // The question shows in the window: not in a minimized one.
             for command in [ViewportCommand::Minimized(false), ViewportCommand::Focus] {
                 ctx.send_viewport_cmd_to(ViewportId::ROOT, command);
@@ -118,6 +132,33 @@ impl SlideApp {
     /// Whether the window's close is the end of the app: after a quit, or where the app does not stay.
     pub(crate) fn close_ends_the_app(&self) -> bool {
         self.last_window.quitting || !self.last_window.keeps_app
+    }
+
+    /// The window was asked to close: whether that waits for a field to write its text first. Before
+    /// the presentations are looked at, so that the text is asked about like any other change.
+    pub(crate) fn a_field_holds_the_close(&mut self, ctx: &egui::Context) -> bool {
+        let written = std::mem::take(&mut self.last_window.field) == Field::Written;
+        if written || self.quit_confirmed || self.last_window.none || !typing_in_a_field(ctx) {
+            return false;
+        }
+        self.last_window.field = Field::Waits;
+        ctx.request_repaint_of(ViewportId::ROOT);
+        true
+    }
+
+    /// Before the interface is drawn: takes the focus from the field a close waits for, which
+    /// writes its text as it is drawn, and closes again.
+    pub(crate) fn write_the_field(&mut self, ctx: &egui::Context) {
+        if self.last_window.field != Field::Waits {
+            return;
+        }
+        self.last_window.field = Field::Written;
+        ctx.memory_mut(|m| {
+            if let Some(id) = m.focused() {
+                m.surrender_focus(id);
+            }
+        });
+        ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Close);
     }
 
     /// The window was asked to close and every presentation is answered for.
@@ -173,4 +214,10 @@ impl SlideApp {
             ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Fullscreen(false));
         }
     }
+}
+
+/// Whether a text field has the focus. Text on the slide is not one: it goes into the presentation
+/// as it is typed.
+fn typing_in_a_field(ctx: &egui::Context) -> bool {
+    ctx.memory(|m| m.focused()).is_some_and(|id| egui::TextEdit::load_state(ctx, id).is_some())
 }

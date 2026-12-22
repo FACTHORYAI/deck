@@ -260,3 +260,76 @@ fn the_question_ends_a_slide_show_and_its_full_screen() {
     w.press_the_red_button();
     assert!(w.app.asks_to_close() && w.app.show.is_none() && w.left_full_screen && w.visible);
 }
+
+/// Text on the slide goes into the presentation as it is typed; a side field writes its own as it
+/// loses the focus, which a close must not skip. Both ways to close ask about it.
+#[test]
+fn text_still_being_typed_is_written_and_asked_about() {
+    for (field, quit) in [(false, false), (false, true), (true, false), (true, true)] {
+        let case = format!("in a side field: {field}, quit: {quit}");
+        let ctx = Context::default();
+        crate::framework::install_headless(&ctx);
+        let mut app = SlideApp::new(facthorydeck_engine::Session::new(), Services::default());
+        app.keep_running_without_window();
+        app.session.execute("file.new", &json!({})).unwrap();
+        let id = app.session.execute("insert.textBox", &json!({"rect": [100.0, 100.0, 300.0, 80.0], "text": "Box"})).unwrap()["id"].clone();
+        let mut w = Window { ctx, app, visible: true, ended: false, close: false, left_full_screen: false, restored: false };
+        // Saved: from here on only the typed text makes it dirty.
+        let file = std::env::temp_dir().join(format!("facthory-typing-{}-{field}-{quit}.pptx", std::process::id()));
+        w.app.session.execute("file.saveAs", &json!({"path": file})).unwrap();
+        assert!(!w.app.session.documents()[0].is_dirty(), "{case}");
+        let alt = egui::Id::unique("a side field");
+        let shown = std::cell::RefCell::new(String::new());
+        // A frame with the field beside the rest, as the Format pane has it for the alt text.
+        let frame = |w: &mut Window, typed: Option<&str>| {
+            let mut input = RawInput::default();
+            if std::mem::take(&mut w.close) {
+                input.viewports.entry(ViewportId::ROOT).or_default().events.push(ViewportEvent::Close);
+            }
+            input.events.extend(typed.map(|t| egui::Event::Text(t.into())));
+            let Window { ctx, app, .. } = w;
+            let ctx = ctx.clone();
+            let mut out = ctx.run_ui(input, |ui| {
+                app.close_path(ui.ctx());
+                app.write_the_field(ui.ctx());
+                let mut text = shown.borrow_mut();
+                let r = ui.add(egui::TextEdit::singleline(&mut *text).id(alt));
+                if typed.is_some() && !r.has_focus() {
+                    r.request_focus();
+                }
+                if r.lost_focus() {
+                    app.session.execute("shape.altText", &json!({"text": text.clone()})).unwrap();
+                }
+                crate::dialogs::show(app, ui.ctx());
+            });
+            out.textures_delta.clear(); // not painted
+            for command in out.viewport_output.get(&ViewportId::ROOT).map(|o| o.commands.clone()).unwrap_or_default() {
+                match command {
+                    ViewportCommand::Visible(on) => w.visible = on,
+                    ViewportCommand::Close => w.close = true,
+                    _ => {}
+                }
+            }
+        };
+        if field {
+            frame(&mut w, Some(""));
+            frame(&mut w, Some("Typed"));
+            assert!(!w.app.session.documents()[0].is_dirty(), "{case}: still a draft in the field");
+        } else {
+            w.app.session.execute("text.edit", &json!({"id": id})).unwrap();
+            w.app.session.execute("text.insert", &json!({"text": "Typed"})).unwrap();
+        }
+        if quit {
+            let ctx = w.ctx.clone();
+            w.app.request_quit(&ctx);
+        }
+        w.close = true;
+        for _ in 0..5 {
+            frame(&mut w, None);
+        }
+        assert!(w.visible && w.app.asks_to_close(), "{case}: it asks");
+        let kept = serde_json::to_string(&w.app.session.documents()[0].doc).unwrap();
+        assert!(kept.contains("Typed"), "{case}: the text is in the presentation");
+        let _ = std::fs::remove_file(file);
+    }
+}
