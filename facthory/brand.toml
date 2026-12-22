@@ -930,9 +930,9 @@ replace = """
             {
                 let _ = dock_wakes.set(cc.egui_ctx.clone());
                 app.keep_running_without_window();
-                if facthory_update::starts_without_window() {
-                    app.start_without_window(&cc.egui_ctx);
-                }
+            }
+            if facthory_update::starts_without_window() {
+                app.start_without_window(&cc.egui_ctx);
             }
             Ok(Box::new(App(
                 app,
