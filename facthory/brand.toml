@@ -746,6 +746,255 @@ replace = '''fn app_icon() -> Option<egui::IconData> {
 '''
 count = 1
 
+# ---------------------------------------------------------------------------------------------
+# macOS: the app stays in the Dock when its window closes, and a click on its icon opens it again
+# (facthory/dock/). Upstream quits with its window and does not answer the click; Windows and
+# Linux keep that. The crate answers the click, `last_window.rs` is what the app does without a
+# window, and these rules call them.
+
+[[rule]]
+phase = "after"
+why = "The module for the window's close, and its tests"
+files = "crates/ui-egui/src/lib.rs"
+find = "mod state;\n\npub use app::key_name;\n"
+replace = """
+mod last_window;
+#[cfg(test)]
+mod last_window_tests;
+mod state;
+
+pub use app::key_name;
+"""
+count = 1
+
+[[rule]]
+phase = "after"
+why = "The app hands over its updater (facthory/update/updates_ui.rs)"
+files = "crates/ui-egui/src/lib.rs"
+find = "#[cfg(not(target_arch = \"wasm32\"))]\nuse dialogs::updates_ui;\n"
+replace = """
+#[cfg(not(target_arch = "wasm32"))]
+use dialogs::updates_ui;
+#[cfg(not(target_arch = "wasm32"))]
+pub use dialogs::updates_ui::Updater;
+"""
+count = 1
+
+[[rule]]
+phase = "after"
+why = "Its state is the app's"
+files = "crates/ui-egui/src/lib.rs"
+find = "    pub quit_confirmed: bool,\n"
+replace = "    pub quit_confirmed: bool,\n    /// Whether the app goes on when its window closes, and whether it has.\n    last_window: last_window::LastWindow,\n"
+count = 1
+
+[[rule]]
+phase = "after"
+why = "... from the start"
+files = "crates/ui-egui/src/app.rs"
+find = "            quit_confirmed: false,\n"
+replace = "            quit_confirmed: false,\n            last_window: Default::default(),\n"
+count = 1
+
+[[rule]]
+phase = "after"
+why = "A close with every presentation answered for ends the window where the app stays, or the app"
+files = "crates/ui-egui/src/framework.rs"
+find = """
+        embed::logic(ctx, || {
+            if self.quit_confirmed || !self.session.documents().iter().any(|d| d.is_dirty()) {
+                return CloseDecision::Close;
+            }
+"""
+replace = """
+        self.before_close_path(ctx);
+        embed::logic(ctx, || {
+            if self.quit_confirmed || !self.session.documents().iter().any(|d| d.is_dirty()) {
+                return self.close_window(ctx);
+            }
+"""
+count = 1
+
+[[rule]]
+phase = "after"
+why = "... and a question left without an answer stops the quit"
+files = "crates/ui-egui/src/framework.rs"
+find = "            CloseDecision::Hold\n        });\n"
+replace = "            CloseDecision::Hold\n        });\n        self.after_close_path();\n"
+count = 1
+
+[[rule]]
+phase = "after"
+why = "The control channel's app.quit ends the app"
+files = "crates/ui-egui/src/control.rs"
+find = "            app.quit_confirmed = true;\n            ctx.send_viewport_cmd(egui::ViewportCommand::Close);\n"
+replace = "            app.quit_confirmed = true;\n            app.request_quit(ctx);\n"
+count = 1
+
+[[rule]]
+phase = "after"
+why = "... and so does Quit from the Dock or the system"
+files = "apps/facthorydeck/src/apple_events.rs"
+find = "            Event::Quit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),\n"
+replace = "            Event::Quit => app.request_quit(ctx),\n"
+count = 1
+
+[[rule]]
+phase = "after"
+why = "A file from the Finder opens in the window, and so does the message that it can't"
+files = "apps/facthorydeck/src/apple_events.rs"
+find = "            Event::Open(paths) => {\n"
+replace = "            Event::Open(paths) => {\n                app.show_a_window(ctx);\n"
+count = 1
+
+[[rule]]
+phase = "after"
+why = "The app takes the crate that answers the Dock, and winit's macOS options (already in Cargo.lock)"
+files = "apps/facthorydeck/Cargo.toml"
+find = "fmv-macos-events = \"=0.1.0\"\n"
+replace = """
+fmv-macos-events = "=0.1.0"
+# Facthory's: the clicks on a running app's Dock icon (facthory/dock/), and the start without a
+# window after an update, which leaves the app in use in front.
+facthory-dock = { path = "../../crates/dock" }
+winit = { version = "0.30", default-features = false }
+"""
+count = 1
+
+[[rule]]
+phase = "after"
+why = "The system's language, for the update's notice: the interface has none to follow (already in Cargo.lock)"
+files = "apps/facthorydeck/Cargo.toml"
+find = "log = { workspace = true }\n"
+replace = "log = { workspace = true }\nsys-locale = \"0.3\"\n"
+count = 1
+
+[[rule]]
+phase = "after"
+why = "The crate has a place in the layers: it depends on no crate of the workspace"
+files = "xtask/src/layers.rs"
+find = "    (\"xtask\", Class::Exempt),\n];\n"
+replace = "    (\"xtask\", Class::Exempt),\n    (\"facthory-dock\", Class::Standalone),\n];\n"
+count = 1
+
+[[rule]]
+phase = "after"
+why = "The app keeps the registration for the Dock's clicks"
+files = "apps/facthorydeck/src/main.rs"
+find = "    fmv_macos_events::Inbox,\n);\n"
+replace = """
+    fmv_macos_events::Inbox,
+    /// The clicks on the app's Dock icon, which open its window again.
+    #[cfg(target_os = "macos")]
+    Option<facthory_dock::Dock>,
+);
+"""
+count = 1
+
+[[rule]]
+phase = "after"
+why = "... which it makes before the event loop starts; started without a window, the app leaves the one in use in front"
+files = "apps/facthorydeck/src/main.rs"
+find = "    #[cfg(target_os = \"macos\")]\n    let apple_events = &apple_events;\n"
+replace = """
+    #[cfg(target_os = "macos")]
+    let apple_events = &apple_events;
+    #[cfg(target_os = "macos")]
+    let dock_wakes: std::rc::Rc<std::cell::OnceCell<egui::Context>> = std::rc::Rc::default();
+    #[cfg(target_os = "macos")]
+    let dock = facthory_dock::Dock::install({
+        let wakes = dock_wakes.clone();
+        move || {
+            if let Some(ctx) = wakes.get() {
+                ctx.request_repaint();
+            }
+        }
+    });
+    #[cfg(target_os = "macos")]
+    if facthory_update::starts_without_window() {
+        use winit::platform::macos::EventLoopBuilderExtMacOS;
+        options.event_loop_builder = Some(Box::new(|b| {
+            b.with_activate_ignoring_other_apps(false);
+        }));
+    }
+"""
+count = 1
+
+[[rule]]
+phase = "after"
+why = "... and hands to the app, which stays when its window closes; after an update installed without a window it opens none"
+files = "apps/facthorydeck/src/main.rs"
+find = "            Ok(Box::new(App(\n                app,\n                #[cfg(target_os = \"macos\")]\n                apple_events.connect(&cc.egui_ctx),\n            )))\n"
+replace = """
+            #[cfg(target_os = "macos")]
+            {
+                let _ = dock_wakes.set(cc.egui_ctx.clone());
+                app.keep_running_without_window();
+                if facthory_update::starts_without_window() {
+                    app.start_without_window(&cc.egui_ctx);
+                }
+            }
+            Ok(Box::new(App(
+                app,
+                #[cfg(target_os = "macos")]
+                apple_events.connect(&cc.egui_ctx),
+                #[cfg(target_os = "macos")]
+                dock,
+            )))
+"""
+count = 1
+
+[[rule]]
+phase = "after"
+why = "... and leaves out of the tests' app"
+files = "apps/facthorydeck/src/main.rs"
+find = "                fmv_macos_events::Inbox::default(),\n"
+replace = "                fmv_macos_events::Inbox::default(),\n                #[cfg(target_os = \"macos\")]\n                None,\n"
+count = 1
+
+[[rule]]
+phase = "after"
+why = "A click in the Dock opens the window, and a ready update installs while it is closed"
+files = "apps/facthorydeck/src/main.rs"
+find = "        self.0.logic(ctx);\n        self.0.close_path(ctx);\n"
+replace = """
+        #[cfg(target_os = "macos")]
+        if self.2.as_ref().is_some_and(facthory_dock::Dock::take_click) {
+            self.0.show_a_window(ctx);
+        }
+        self.0.logic(ctx);
+        // An update that is ready installs while no window is open; the app starts again without one.
+        if facthory_update::idle(ctx, self.0.without_window()) {
+            self.0.request_quit(ctx);
+        }
+        self.0.close_path(ctx);
+"""
+count = 1
+
+[[rule]]
+phase = "after"
+why = "The launch argument of the start without a window is no presentation"
+files = "apps/facthorydeck/src/main.rs"
+find = "            a if a.starts_with(\"-psn_\") => {}\n"
+replace = """
+            a if a.starts_with("-psn_") => {}
+            // The start after an update installed with no window open (`facthory_update::idle`).
+            facthory_update::WITHOUT_WINDOW => {}
+"""
+count = 1
+
+[[copy]]
+from = "dock/crate"
+to = "crates/dock"
+
+[[copy]]
+from = "dock/last_window.rs"
+to = "crates/ui-egui/src/last_window.rs"
+
+[[copy]]
+from = "dock/last_window_tests.rs"
+to = "crates/ui-egui/src/last_window_tests.rs"
+
 # The updater (facthory/update/facthory_update.rs, copied below): its module and its calls from
 # main.rs. It needs no dependency the app lacks.
 [[rule]]
@@ -758,18 +1007,10 @@ count = 1
 
 [[rule]]
 phase = "after"
-why = "The updater starts with the window, in runs that keep preferences"
+why = "The updater starts with the window, in runs that keep preferences; Help ▸ Check for Updates… asks it, and its notice shows in the window"
 files = "apps/facthorydeck/src/main.rs"
 find = "            load_prefs(&mut app);\n"
-replace = "            load_prefs(&mut app);\n            facthory_update::start(\"Facthory Deck\", app_dirs::config_dir().filter(|_| std::env::var_os(\"FACTHORY_DECK_NO_PREFS\").is_none()));\n"
-count = 1
-
-[[rule]]
-phase = "after"
-why = "The updater's notice"
-files = "apps/facthorydeck/src/main.rs"
-find = "        self.0.ui(ui);\n"
-replace = "        self.0.ui(ui);\n        facthory_update::ui(ui.ctx());\n"
+replace = "            load_prefs(&mut app);\n            facthory_update::start(\"Facthory Deck\", app_dirs::config_dir().filter(|_| std::env::var_os(\"FACTHORY_DECK_NO_PREFS\").is_none()));\n            app.set_updater(facthorydeck_ui_egui::Updater {\n                check: facthory_update::check_now,\n                notice: facthory_update::notice,\n                german: sys_locale::get_locale().is_some_and(|tag| tag.starts_with(\"de\")),\n            });\n"
 count = 1
 
 [[rule]]
