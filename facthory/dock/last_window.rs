@@ -16,6 +16,10 @@ use egui::{ViewportCommand, ViewportId};
 
 use crate::SlideApp;
 
+/// How long the window waits for the end of full screen before it hides, in seconds: longer than
+/// macOS takes.
+const LEAVES_FULL_SCREEN: f64 = 3.0;
+
 /// The state of the window's close.
 #[derive(Default)]
 pub(crate) struct LastWindow {
@@ -27,6 +31,10 @@ pub(crate) struct LastWindow {
     asking: bool,
     /// No window is open.
     none: bool,
+    /// The window is in full screen, or on its way out of it.
+    fills_screen: bool,
+    /// The window has closed and is hidden once it has left full screen, since then.
+    hides_since: Option<f64>,
 }
 
 impl SlideApp {
@@ -45,7 +53,12 @@ impl SlideApp {
 
     /// Whether the app runs with no window open, and so with no presentation.
     pub fn without_window(&self) -> bool {
-        self.last_window.none
+        self.last_window.none && self.last_window.hides_since.is_none()
+    }
+
+    /// Tells whether the window is in full screen or still leaving it, each frame.
+    pub fn fills_screen(&mut self, on: bool) {
+        self.last_window.fills_screen = on;
     }
 
     /// Opens the window when it is closed: on the start screen, or on the presentation that was
@@ -54,6 +67,7 @@ impl SlideApp {
         if !std::mem::take(&mut self.last_window.none) {
             return;
         }
+        self.last_window.hides_since = None;
         // macOS ignores Focus for a hidden or minimized window, so it is shown first.
         for command in [ViewportCommand::Visible(true), ViewportCommand::Minimized(false), ViewportCommand::Focus] {
             ctx.send_viewport_cmd_to(ViewportId::ROOT, command);
@@ -64,6 +78,12 @@ impl SlideApp {
     /// Quit: ends the app once each unsaved presentation is answered for; Cancel stops it.
     pub fn request_quit(&mut self, ctx: &egui::Context) {
         self.last_window.quitting = true;
+        if self.session.documents().iter().any(|d| d.is_dirty()) {
+            // The question shows in the window: not in a minimized one.
+            for command in [ViewportCommand::Minimized(false), ViewportCommand::Focus] {
+                ctx.send_viewport_cmd_to(ViewportId::ROOT, command);
+            }
+        }
         ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Close);
     }
 
@@ -83,6 +103,7 @@ impl SlideApp {
         if self.last_window.asking && !self.asks_to_close() && !self.quit_confirmed {
             self.last_window.quitting = false;
         }
+        self.hide_the_window(ctx);
         // An agent opened a presentation while no window was open.
         if self.last_window.none && !self.session.documents().is_empty() {
             self.show_a_window(ctx);
@@ -113,13 +134,43 @@ impl SlideApp {
             self.session.close_document(0);
         }
         self.quit_confirmed = false;
-        self.show = None;
+        self.end_show(ctx);
         self.doc_window = None;
         if self.asks_to_close() {
             self.dialog = None;
         }
         self.last_window.none = true;
-        ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Visible(false));
+        if self.last_window.fills_screen {
+            // Hidden in full screen, its black space would stay behind on macOS.
+            ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Fullscreen(false));
+        }
+        self.last_window.hides_since = Some(ctx.input(|i| i.time));
+        self.hide_the_window(ctx);
         log::info!("no window is open; the app stays in the Dock");
+    }
+
+    /// Hides the window that has closed, once it has left full screen.
+    fn hide_the_window(&mut self, ctx: &egui::Context) {
+        let Some(since) = self.last_window.hides_since else { return };
+        let left = since + LEAVES_FULL_SCREEN - ctx.input(|i| i.time);
+        if self.last_window.fills_screen && left > 0.0 {
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(left));
+            return;
+        }
+        self.last_window.hides_since = None;
+        ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Visible(false));
+    }
+
+    /// Ends a running slide show as its own end does, for the question about unsaved changes or a
+    /// window that closes: the window leaves full screen, the presenter's window and the sound go.
+    pub(crate) fn end_show(&mut self, ctx: &egui::Context) {
+        let Some(show) = self.show.take() else { return };
+        if let Some(host) = self.services.presenter.as_mut() {
+            host.close();
+        }
+        self.media.stop_owned(crate::media::Owner::Show);
+        if !show.reading {
+            ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Fullscreen(false));
+        }
     }
 }

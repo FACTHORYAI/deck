@@ -16,6 +16,9 @@ struct Window {
     ended: bool,
     /// A `Close` the app sent, which reaches it in the next frame.
     close: bool,
+    /// The window was told to leave full screen, or a minimized one to come back.
+    left_full_screen: bool,
+    restored: bool,
 }
 
 impl Window {
@@ -26,7 +29,7 @@ impl Window {
         let mut app = SlideApp::new(facthorydeck_engine::Session::new(), Services::default());
         app.keep_running_without_window();
         app.session.execute("file.new", &json!({})).unwrap();
-        let mut window = Window { ctx, app, visible: true, ended: false, close: false };
+        let mut window = Window { ctx, app, visible: true, ended: false, close: false, left_full_screen: false, restored: false };
         window.frames(2);
         window
     }
@@ -54,6 +57,8 @@ impl Window {
                 ViewportCommand::Visible(on) => self.visible = on,
                 ViewportCommand::Close => self.close = true,
                 ViewportCommand::CancelClose => held = true,
+                ViewportCommand::Fullscreen(false) => self.left_full_screen = true,
+                ViewportCommand::Minimized(false) => self.restored = true,
                 _ => {}
             }
         }
@@ -199,4 +204,59 @@ fn a_start_without_a_window_opens_one_on_a_click() {
     assert!(!w.visible && w.app.without_window());
     w.click();
     assert!(w.visible);
+}
+
+/// What Cmd+Q does (the menu's item, which the dock crate hands to `request_quit`): the question
+/// shows, also when the window was minimized, and Cancel keeps the app and the work.
+#[test]
+fn quit_with_unsaved_work_asks_and_cancel_keeps_the_app_and_the_work() {
+    let mut w = Window::new();
+    w.change();
+    let slides = w.app.session.documents()[0].doc.slides.len();
+    w.quit();
+    assert!(!w.ended && w.visible && w.app.asks_to_close());
+    assert!(w.restored, "a minimized window comes back with it");
+    w.answer(None);
+    assert!(!w.ended && w.visible && !w.app.quitting());
+    let kept = &w.app.session.documents()[0];
+    assert!(kept.is_dirty() && kept.doc.slides.len() == slides);
+}
+
+/// Hidden in full screen, the window would leave its black space behind.
+#[test]
+fn a_window_in_full_screen_leaves_it_before_it_is_hidden() {
+    for in_a_show in [false, true] {
+        let mut w = Window::new();
+        w.app.fills_screen(true);
+        if in_a_show {
+            w.app.start_show(0, false);
+        }
+        w.press_the_red_button();
+        assert!(w.left_full_screen && w.app.show.is_none(), "in a show: {in_a_show}");
+        assert!(w.visible && !w.ended && !w.app.without_window(), "it is still on its way out");
+        w.app.fills_screen(false);
+        w.frames(1);
+        assert!(!w.visible && w.app.without_window(), "in a show: {in_a_show}");
+        w.click();
+        assert!(w.visible);
+    }
+
+    // A click in the Dock meanwhile keeps the window.
+    let mut w = Window::new();
+    w.app.fills_screen(true);
+    w.press_the_red_button();
+    w.click();
+    w.app.fills_screen(false);
+    w.frames(3);
+    assert!(w.visible && !w.app.without_window());
+}
+
+/// The question about unsaved changes ends a slide show as Escape does.
+#[test]
+fn the_question_ends_a_slide_show_and_its_full_screen() {
+    let mut w = Window::new();
+    w.change();
+    w.app.start_show(0, false);
+    w.press_the_red_button();
+    assert!(w.app.asks_to_close() && w.app.show.is_none() && w.left_full_screen && w.visible);
 }

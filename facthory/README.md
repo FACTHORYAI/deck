@@ -91,6 +91,13 @@ releases (see Updates).
 
 ## Releases
 
+The version is upstream's, in `Cargo.toml`. A fix of ours that can't wait for upstream's next
+release gets the next patch number in `brand.toml` (`[release]`, today 0.20.1 on 0.20.0): the brand
+writes it into the branded `Cargo.toml`, and the release notes say both numbers. Once upstream's
+number is higher it counts again. When upstream releases the very number we have taken, or one
+below it, the branded build stops and says so: raise ours to the next free number, since tags
+can't move and the apps only take a higher version (`facthory/version.py`, `test_version.py`).
+
 A release is an explicit act. Merging to `main` releases nothing by default. A manual run of
 `.github/workflows/facthory-release.yml` from `main` with `publish` (`gh workflow run
 facthory-release.yml -R FACTHORYAI/<app> --ref main -f publish=true`) is a release when the
@@ -186,6 +193,16 @@ starts again without a window and without coming to the front (`--without-window
 once a version, noted as `unattended` in `update.json`; after a failure the version still installs
 when the app quits.
 
+Whether this copy can take the update's place is looked at before the download: a copy in a
+read-only folder, or without a signature, only gets the notice with the link. A version is
+downloaded by itself once a day at most, across restarts (`tried` in `update.json`), so a copy
+where the install does not take says so instead of downloading it at every start. Check for Updates
+tries at once.
+
+A file double-clicked in the second in which the app ends to install an update can go unanswered:
+macOS hands it to the process that is ending. A second double-click opens it. The app cannot see
+such a file any more, and only updates by itself after a minute without a window.
+
 | Copy | How it updates |
 | ---- | -------------- |
 | macOS app in a writable folder | The new bundle takes the old one's place after the app quits |
@@ -213,6 +230,11 @@ everywhere else. `facthory/dock/last_window.rs` is what the app does without a w
 hidden, with no presentation open. A presentation opened from the Finder opens it as well.
 `cargo test -p facthory-dock` sends the process a real click without a window on the screen;
 `last_window_tests.rs` goes through the close, the click and the quit headless.
+
+Quit asks about unsaved presentations. In winit's own menu, which Deck uses, Quit ended the process
+at once; the crate points that item at the app from the first frame on. A window in full screen, or
+in a slide show, leaves it before it is hidden, or its black space would stay behind. A watch ends
+the process ten seconds after the app leaves, if anything it waits for hangs.
 
 ## The check
 

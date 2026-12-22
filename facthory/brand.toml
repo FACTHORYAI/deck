@@ -15,6 +15,13 @@ name = "DeckCraft"
 team = "ArtCraft team"
 repository = "https://github.com/storytold/deckcraft"
 
+# A release of our own on top of upstream's: facthory/version.py says how the two numbers relate. Remove the
+# table once upstream's number is higher.
+[release]
+version = "0.20.1"
+upstream = "0.20.0"
+new = "on macOS the red button closes the window and the app stays in the Dock, where a click opens it again; Quit asks about unsaved presentations; updates reach every copy at its next check, and Help > Check for Updates installs one there and then."
+
 # Upstream's git dependencies whose source is carried in this repository (facthory/vendor_libs.py: an archive each,
 # unmodified, at the revision Cargo.lock pins). rebrand.py unpacks it, builds against it through `[patch]`
 # path entries and brands it like the rest, so no mark of the library reaches what ships. Its licences,
@@ -817,6 +824,14 @@ count = 1
 
 [[rule]]
 phase = "after"
+why = "... and a slide show ends for the question as it does by itself: out of full screen"
+files = "crates/ui-egui/src/framework.rs"
+find = "            self.show = None;\n"
+replace = "            self.end_show(ctx);\n"
+count = 1
+
+[[rule]]
+phase = "after"
 why = "... and a question left without an answer stops the quit"
 files = "crates/ui-egui/src/framework.rs"
 find = "            CloseDecision::Hold\n        });\n"
@@ -954,13 +969,21 @@ count = 1
 
 [[rule]]
 phase = "after"
-why = "A click in the Dock opens the window, and a ready update installs while it is closed"
+why = "A click in the Dock opens the window, Quit in the menu asks about unsaved changes, which winit's own ends the app over, and a ready update installs while the window is closed"
 files = "apps/facthorydeck/src/main.rs"
 find = "        self.0.logic(ctx);\n        self.0.close_path(ctx);\n"
 replace = """
         #[cfg(target_os = "macos")]
-        if self.2.as_ref().is_some_and(facthory_dock::Dock::take_click) {
-            self.0.show_a_window(ctx);
+        if let Some(dock) = &self.2 {
+            // The menu is there from the first frame on; done once, this changes nothing.
+            dock.take_over_quit();
+            self.0.fills_screen(dock.fills_screen());
+            if dock.take_click() {
+                self.0.show_a_window(ctx);
+            }
+            if dock.take_quit() {
+                self.0.request_quit(ctx);
+            }
         }
         self.0.logic(ctx);
         // An update that is ready installs while no window is open; the app starts again without one.
@@ -1018,7 +1041,7 @@ phase = "after"
 why = "A downloaded update installs as the app quits (on_exit runs on every way of quitting)"
 files = "apps/facthorydeck/src/main.rs"
 find = "        save_prefs(&self.0);\n"
-replace = "        save_prefs(&self.0);\n        facthory_update::on_exit();\n"
+replace = "        // Not in the tests, whose process goes on.\n        #[cfg(not(test))]\n        facthory_update::end_within(facthory_update::END_LIMIT);\n        save_prefs(&self.0);\n        facthory_update::on_exit();\n"
 count = 1
 
 # ---------------------------------------------------------------------------------------------
