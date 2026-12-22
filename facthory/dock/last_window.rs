@@ -41,6 +41,8 @@ pub(crate) struct LastWindow {
     quitting: bool,
     /// The question about unsaved changes was open after the last frame.
     asking: bool,
+    /// ... and has come up.
+    shows: bool,
     /// No window is open.
     none: bool,
     /// The window is in full screen, or on its way out of it.
@@ -126,7 +128,15 @@ impl SlideApp {
 
     /// After the close path, once per frame.
     pub(crate) fn after_close_path(&mut self) {
-        self.last_window.asking = self.asks_to_close();
+        let asks = self.asks_to_close();
+        self.last_window.shows |= asks && !self.last_window.asking;
+        self.last_window.asking = asks;
+    }
+
+    /// Whether the question about unsaved changes has come up since the last call: it has to be
+    /// seen, also while the app is hidden.
+    pub fn take_close_question(&mut self) -> bool {
+        std::mem::take(&mut self.last_window.shows)
     }
 
     /// Whether the window's close is the end of the app: after a quit, or where the app does not stay.
@@ -142,6 +152,8 @@ impl SlideApp {
             return false;
         }
         self.last_window.field = Field::Waits;
+        // A hidden app draws nothing, and the field writes its text as it is drawn.
+        ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::RequestPaintWhileHidden);
         ctx.request_repaint_of(ViewportId::ROOT);
         true
     }

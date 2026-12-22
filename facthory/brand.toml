@@ -1002,6 +1002,11 @@ replace = """
             self.0.request_quit(ctx);
         }
         self.0.close_path(ctx);
+        // The question about unsaved changes has to be seen, also when the app is hidden.
+        #[cfg(target_os = "macos")]
+        if self.0.take_close_question() && let Some(dock) = &self.2 {
+            dock.bring_forward();
+        }
 """
 count = 1
 

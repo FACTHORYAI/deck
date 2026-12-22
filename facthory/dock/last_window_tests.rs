@@ -333,3 +333,49 @@ fn text_still_being_typed_is_written_and_asked_about() {
         let _ = std::fs::remove_file(file);
     }
 }
+
+/// The command search takes the focus back in every frame: the close waits for it once, not for ever.
+/// A hidden window is asked for the frame in which a field writes its text.
+#[test]
+fn a_field_that_keeps_the_focus_does_not_hold_the_close_for_ever() {
+    let mut w = Window::new();
+    let mut close = true;
+    let (mut hides, mut paints, mut frames) = (false, false, 0);
+    while !hides && frames < 10 {
+        frames += 1;
+        let mut input = RawInput::default();
+        if std::mem::take(&mut close) && frames > 2 {
+            input.viewports.entry(ViewportId::ROOT).or_default().events.push(ViewportEvent::Close);
+        }
+        close |= frames == 2;
+        let Window { ctx, app, .. } = &mut w;
+        let mut out = ctx.clone().run_ui(input, |ui| {
+            app.close_path(ui.ctx());
+            app.write_the_field(ui.ctx());
+            ui.add(egui::TextEdit::singleline(&mut String::new()).id(egui::Id::unique("search"))).request_focus();
+        });
+        out.textures_delta.clear(); // not painted
+        for command in out.viewport_output.get(&ViewportId::ROOT).map(|o| o.commands.clone()).unwrap_or_default() {
+            close |= command == ViewportCommand::Close;
+            hides |= command == ViewportCommand::Visible(false);
+            paints |= command == ViewportCommand::RequestPaintWhileHidden;
+        }
+    }
+    assert!(hides && w.app.without_window(), "the window closes");
+    assert!(paints, "a hidden window draws the frame it waits for");
+}
+
+/// The question that a close brings up is announced once, for the app to come to the front with it.
+#[test]
+fn the_question_brings_the_app_forward_once() {
+    let mut w = Window::new();
+    w.change();
+    assert!(!w.app.take_close_question());
+    w.quit();
+    assert!(w.app.asks_to_close() && w.app.take_close_question());
+    w.frames(2);
+    assert!(!w.app.take_close_question());
+    w.answer(None);
+    w.quit();
+    assert!(w.app.take_close_question(), "and again the next time");
+}
