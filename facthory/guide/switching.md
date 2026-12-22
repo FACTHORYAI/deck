@@ -253,9 +253,10 @@ PDF.
 **Can several people edit one deck at the same time?** Not in Facthory Deck. Use Facthory's
 workspace for that (section 7).
 
-**How do I update?** Facthory Deck checks for a new version once a day, downloads it in the
-background and installs it when you quit (or right away with **Restart now**); your settings are
-kept. Linux `.deb` and `.rpm` installs update with your package manager.
+**How do I update?** Facthory Deck looks for a new version when it starts and once a day,
+downloads it in the background and installs it when you quit (or right away with **Restart to
+update**); your settings are kept. On a Mac it also installs while no window is open. **Help ▸ Check
+for Updates** looks at once. Linux `.deb` and `.rpm` installs update with your package manager.
 
 ---
 
